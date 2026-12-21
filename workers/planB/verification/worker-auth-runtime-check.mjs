@@ -155,6 +155,9 @@ assert.equal((await call("/admin/records", {
     { id: "P-M-001", domain: "mother", type: "new", category: "好きなもの", drawer_name: "花", content: "架空の母親候補", source_kind: "conversation", origin_label: "会話から自動抽出" },
     { id: "P-C-001", domain: "chappy", type: "correction", category: "話し方", drawer_name: "口調", content: "架空のチャッピー候補", source_kind: "conversation", origin_label: "会話から自動抽出" },
   ];
+  const adminCandidates = [
+    { id: "LEGACY-001", type: "new", category: "旧候補", drawer_name: "確認", content: "架空の管理者候補", target_id: null, reason: "", created_at: now, status: "new" },
+  ];
   const candidateDb = {
     prepare(sql) {
       let values = [];
@@ -165,25 +168,52 @@ assert.equal((await call("/admin/records", {
             const [tokenHash] = values;
             return tokenHash === hash(deviceToken) ? { id: "synthetic-device" } : null;
           }
-          throw new Error("Unexpected first() SQL in pending-candidate check");
+          if (sql.includes("FROM admin_sessions")) {
+            const [tokenHash, timestamp] = values;
+            return tokenHash === hash(adminToken) && timestamp < "2999-01-01T00:00:00.000Z"
+              ? { id: "synthetic-admin" } : null;
+          }
+          throw new Error("Unexpected first() SQL in candidate route check");
         },
         async all() {
-          assert.match(sql, /FROM pending_memory_items/);
-          assert.match(sql, /status = 'new'/);
-          assert.match(sql, /domain IN \('mother', 'chappy'\)/);
-          assert.match(sql, /source_kind/);
-          assert.match(sql, /origin_label/);
-          return { results: visibleCandidates };
+          if (sql.includes("FROM pending_memory_items")) {
+            assert.match(sql, /status = 'new'/);
+            assert.match(sql, /domain IN \\('mother', 'chappy'\\)/);
+            assert.match(sql, /source_kind/);
+            assert.match(sql, /origin_label/);
+            return { results: visibleCandidates };
+          }
+          if (sql.includes("FROM memory_candidates")) {
+            assert.match(sql, /status = 'new'/);
+            return { results: adminCandidates };
+          }
+          throw new Error("Unexpected all() SQL in candidate route check: " + sql);
         },
         async run() {
-          throw new Error("Device candidate-list route must never write to D1");
+          throw new Error("Candidate list routes must not write to D1 in this check");
         },
       };
       return statement;
     },
   };
+
+  // The old generic path is now admin-only.
   assert.equal((await call("/memory-candidates", { db: candidateDb })).status, 401);
-  const response = await call("/memory-candidates", {
+  assert.equal((await call("/memory-candidates", {
+    token: deviceToken, db: candidateDb, body: { action: "list" },
+  })).status, 401);
+
+  // Admin can still list the legacy administrative candidates.
+  const adminResponse = await call("/memory-candidates", {
+    token: adminToken, db: candidateDb, body: { action: "list" },
+  });
+  assert.equal(adminResponse.status, 200);
+  const adminData = await adminResponse.json();
+  assert.deepEqual(adminData.candidates.map(item => item.id), ["LEGACY-001"]);
+
+  // Conversation route requires device auth and returns only pending M/C items.
+  assert.equal((await call("/conversation-memory-candidates", { db: candidateDb })).status, 401);
+  const response = await call("/conversation-memory-candidates", {
     token: deviceToken, db: candidateDb, body: { action: "list" },
   });
   assert.equal(response.status, 200);
@@ -191,11 +221,11 @@ assert.equal((await call("/admin/records", {
   assert.deepEqual(data.candidates.map(item => item.domain), ["mother", "chappy"]);
   assert.equal(data.candidates[0].origin_label, "会話から自動抽出");
   assert.equal(data.candidates[1].source_kind, "conversation");
-  const mutation = await call("/memory-candidates", {
+  const mutation = await call("/conversation-memory-candidates", {
     token: deviceToken, db: candidateDb, body: { action: "status", id: "P-M-001", status: "registered" },
   });
   assert.equal(mutation.status, 400);
-  console.log("PASS: tentative M/C candidates require device auth, expose provenance, remain read-only, and exclude fixed_rule/unknown domains.");
+  console.log("PASS: admin candidate route requires admin auth; conversation route requires device auth, returns pending M/C only, and remains read-only.");
 }
 
 console.log("PASS: actual Plan-B Worker fetch handler enforces synthetic device/admin auth, revocation/expiry, CORS, preflight, and public health behavior.");
