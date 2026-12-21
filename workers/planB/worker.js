@@ -164,21 +164,21 @@ const READ_ROUTES = {
   "/fixed-rules": {
     table: "fixed_rules",
     responseKey: "fixedRules",
-    where: "WHERE status = ?",
+    where: "WHERE status = ? AND deleted_at IS NULL",
     bindings: [ACTIVE_STATUS],
     columns: "id, category, content, created_at, updated_at, status",
   },
   "/memories": {
     table: "mother_memories",
     responseKey: "memories",
-    where: "",
+    where: "WHERE deleted_at IS NULL",
     bindings: [],
     columns: "id, category, drawer_name, content, created_at, updated_at, status",
   },
   "/chappy-profile": {
     table: "chappy_profile",
     responseKey: "profile",
-    where: "",
+    where: "WHERE deleted_at IS NULL",
     bindings: [],
     columns: "id, category, drawer_name, content, created_at, updated_at, status",
   },
@@ -347,8 +347,8 @@ async function handleAdminRecords(body, env, cors) {
   const hasDrawer = room.drawer;
   if (body.action === "list") {
     const columns = hasDrawer
-      ? "r.id, r.category, r.drawer_name, r.content, r.created_at, r.updated_at, r.status"
-      : "r.id, r.category, r.content, r.created_at, r.updated_at, r.status";
+      ? "r.id, r.category, r.drawer_name, r.content, r.created_at, r.updated_at, r.status, r.deleted_at"
+      : "r.id, r.category, r.content, r.created_at, r.updated_at, r.status, r.deleted_at";
     const origin = `(SELECT CASE
       WHEN SUM(CASE WHEN source_kind = 'conversation' THEN 1 ELSE 0 END) > 0
        AND SUM(CASE WHEN source_kind = 'manual_edit' THEN 1 ELSE 0 END) > 0
@@ -387,10 +387,10 @@ async function handleAdminRecords(body, env, cors) {
     }
     const timestamp = new Date().toISOString();
     const statement = hasDrawer
-      ? env.DB.prepare("UPDATE " + table + " SET category = ?, drawer_name = ?, content = ?, updated_at = ? WHERE id = ?").bind(body.category.trim(), body.drawer_name.trim(), body.content.trim(), timestamp, body.id)
-      : env.DB.prepare("UPDATE " + table + " SET category = ?, content = ?, updated_at = ? WHERE id = ?").bind(body.category.trim(), body.content.trim(), timestamp, body.id);
+      ? env.DB.prepare("UPDATE " + table + " SET category = ?, drawer_name = ?, content = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL").bind(body.category.trim(), body.drawer_name.trim(), body.content.trim(), timestamp, body.id)
+      : env.DB.prepare("UPDATE " + table + " SET category = ?, content = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL").bind(body.category.trim(), body.content.trim(), timestamp, body.id);
     const source = env.DB.prepare(
-      "INSERT INTO record_sources (id, domain, record_id, source_kind, source_reference, origin_label, pending_item_id, created_at) SELECT ?, ?, ?, 'manual_edit', '', '手動修正', NULL, ? WHERE EXISTS (SELECT 1 FROM " + table + " WHERE id = ?)",
+      "INSERT INTO record_sources (id, domain, record_id, source_kind, source_reference, origin_label, pending_item_id, created_at) SELECT ?, ?, ?, 'manual_edit', '', '手動修正', NULL, ? WHERE EXISTS (SELECT 1 FROM " + table + " WHERE id = ? AND deleted_at IS NULL)",
     ).bind(crypto.randomUUID(), room.domain, body.id, timestamp, body.id);
     const results = await env.DB.batch([statement, source]);
     const changes = results[0]?.meta?.changes ?? 0;
@@ -399,10 +399,10 @@ async function handleAdminRecords(body, env, cors) {
   if (body.action === "append") {
     if (!validText(body.id, 100) || !validText(body.content)) return json({ error: "IDまたは追加内容が正しくありません" }, 400, cors);
     const timestamp = new Date().toISOString();
-    const update = env.DB.prepare("UPDATE " + table + " SET content = content || ? || ?, updated_at = ? WHERE id = ?")
+    const update = env.DB.prepare("UPDATE " + table + " SET content = content || ? || ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
       .bind("\n", body.content.trim(), timestamp, body.id);
     const source = env.DB.prepare(
-      "INSERT INTO record_sources (id, domain, record_id, source_kind, source_reference, origin_label, pending_item_id, created_at) SELECT ?, ?, ?, 'manual_edit', '', '手動修正', NULL, ? WHERE EXISTS (SELECT 1 FROM " + table + " WHERE id = ?)",
+      "INSERT INTO record_sources (id, domain, record_id, source_kind, source_reference, origin_label, pending_item_id, created_at) SELECT ?, ?, ?, 'manual_edit', '', '手動修正', NULL, ? WHERE EXISTS (SELECT 1 FROM " + table + " WHERE id = ? AND deleted_at IS NULL)",
     ).bind(crypto.randomUUID(), room.domain, body.id, timestamp, body.id);
     const results = await env.DB.batch([update, source]);
     const changes = results[0]?.meta?.changes ?? 0;
@@ -410,20 +410,19 @@ async function handleAdminRecords(body, env, cors) {
   }
   if (body.action === "status") {
     if (!validText(body.id, 100) || !["継続中", "終了", "取り消し"].includes(body.status)) return json({ error: "IDまたは状態が正しくありません" }, 400, cors);
-    const result = await env.DB.prepare("UPDATE " + table + " SET status = ?, updated_at = ? WHERE id = ?")
+    const result = await env.DB.prepare("UPDATE " + table + " SET status = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
       .bind(body.status, new Date().toISOString(), body.id).run();
     const changes = result.meta?.changes ?? 0;
     return changes ? json({ success: true, changes }, 200, cors) : json({ error: "指定された記録がありません" }, 404, cors);
   }
   if (body.action === "delete") {
     if (!validText(body.id, 100)) return json({ error: "IDが正しくありません" }, 400, cors);
-    const removeRecord = env.DB.prepare("DELETE FROM " + table + " WHERE id = ?").bind(body.id);
-    const removeSources = env.DB.prepare(
-      "DELETE FROM record_sources WHERE domain = ? AND record_id = ? AND NOT EXISTS (SELECT 1 FROM " + table + " WHERE id = ?)",
-    ).bind(room.domain, body.id, body.id);
-    const results = await env.DB.batch([removeRecord, removeSources]);
-    const changes = results[0]?.meta?.changes ?? 0;
-    return changes ? json({ success: true, changes }, 200, cors) : json({ error: "指定された記録がありません" }, 404, cors);
+    const timestamp = new Date().toISOString();
+    const result = await env.DB.prepare(
+      "UPDATE " + table + " SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL",
+    ).bind(timestamp, body.id).run();
+    const changes = result.meta?.changes ?? 0;
+    return changes ? json({ success: true, changes, deletedAt: timestamp }, 200, cors) : json({ error: "指定された記録がありません、または既に削除済みです" }, 404, cors);
   }
   return json({ error: "不明な操作です" }, 400, cors);
 }
@@ -609,9 +608,9 @@ async function handleMemoryExtract(body, env, cors) {
   }
 
   const [rulesResult, profileResult, memoriesResult, candidatesResult] = await Promise.all([
-    env.DB.prepare("SELECT id, category, content FROM fixed_rules WHERE status = ? ORDER BY created_at ASC").bind(ACTIVE_STATUS).all(),
-    env.DB.prepare("SELECT id, category, drawer_name, content FROM chappy_profile WHERE status = ? ORDER BY created_at ASC").bind(ACTIVE_STATUS).all(),
-    env.DB.prepare("SELECT id, category, drawer_name, content FROM mother_memories WHERE status = ? ORDER BY created_at ASC").bind(ACTIVE_STATUS).all(),
+    env.DB.prepare("SELECT id, category, content FROM fixed_rules WHERE status = ? AND deleted_at IS NULL ORDER BY created_at ASC").bind(ACTIVE_STATUS).all(),
+    env.DB.prepare("SELECT id, category, drawer_name, content FROM chappy_profile WHERE status = ? AND deleted_at IS NULL ORDER BY created_at ASC").bind(ACTIVE_STATUS).all(),
+    env.DB.prepare("SELECT id, category, drawer_name, content FROM mother_memories WHERE status = ? AND deleted_at IS NULL ORDER BY created_at ASC").bind(ACTIVE_STATUS).all(),
     env.DB.prepare("SELECT id, domain, item_type, category, drawer_name, content_original, target_record_id, reason, origin_label FROM pending_memory_items WHERE status = 'new' ORDER BY created_at DESC LIMIT 100").all(),
   ]);
 
@@ -791,11 +790,11 @@ async function handlePendingMemoryItems(body, env, cors) {
       statements.push(insert);
     } else if (item.item_type === "add" || item.item_type === "correction") {
       if (!validText(item.target_record_id, 100)) return json({ error: "追加・訂正対象の記録IDがありません" }, 400, cors);
-      const target = await env.DB.prepare("SELECT id FROM " + room.table + " WHERE id = ?").bind(item.target_record_id).first();
+      const target = await env.DB.prepare("SELECT id FROM " + room.table + " WHERE id = ? AND deleted_at IS NULL").bind(item.target_record_id).first();
       if (!target) return json({ error: "同じ領域に対象記録が見つかりません" }, 404, cors);
       const sql = item.item_type === "add"
-        ? "UPDATE " + room.table + " SET content = content || ? || ?, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?)"
-        : "UPDATE " + room.table + " SET content = ?, updated_at = ? WHERE id = ? AND EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?)";
+        ? "UPDATE " + room.table + " SET content = content || ? || ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?)"
+        : "UPDATE " + room.table + " SET content = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?)";
       const stmt = item.item_type === "add"
         ? env.DB.prepare(sql).bind("\n", item.content_original, new Date().toISOString(), item.target_record_id, item.id, item.id)
         : env.DB.prepare(sql).bind(item.content_original, new Date().toISOString(), item.target_record_id, item.id, item.id);
@@ -805,7 +804,7 @@ async function handlePendingMemoryItems(body, env, cors) {
     }
 
     statements.push(env.DB.prepare(
-      "INSERT INTO pending_item_approvals (pending_item_id, domain, record_id, action, applied_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?) AND EXISTS (SELECT 1 FROM " + room.table + " WHERE id = ?)",
+      "INSERT INTO pending_item_approvals (pending_item_id, domain, record_id, action, applied_at) SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?) AND EXISTS (SELECT 1 FROM " + room.table + " WHERE id = ? AND deleted_at IS NULL)",
     ).bind(item.id, item.domain, recordId, item.item_type, new Date().toISOString(), item.id, item.id, recordId));
     statements.push(env.DB.prepare(
       "INSERT OR IGNORE INTO record_sources (id, domain, record_id, source_kind, source_reference, origin_label, pending_item_id, created_at) SELECT ?, ?, ?, ?, ?, CASE WHEN origin_label = '会話から抽出' THEN '会話から自動抽出' ELSE origin_label END, id, ? FROM pending_memory_items WHERE id = ? AND status = 'new' AND EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ? AND record_id = ?)",
