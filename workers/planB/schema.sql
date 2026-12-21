@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS mother_memories (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT '継続中',
+  deleted_at TEXT,
   pending_item_id TEXT UNIQUE
 );
 
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS chappy_profile (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT '継続中',
+  deleted_at TEXT,
   pending_item_id TEXT UNIQUE
 );
 
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS fixed_rules (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT '継続中',
+  deleted_at TEXT,
   pending_item_id TEXT UNIQUE
 );
 
