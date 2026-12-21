@@ -178,7 +178,7 @@ assert.equal((await call("/admin/records", {
         async all() {
           if (sql.includes("FROM pending_memory_items")) {
             assert.match(sql, /status = 'new'/);
-            assert.match(sql, /domain IN \\('mother', 'chappy'\\)/);
+            assert.match(sql, /domain IN \('mother', 'chappy'\)/);
             assert.match(sql, /source_kind/);
             assert.match(sql, /origin_label/);
             return { results: visibleCandidates };
