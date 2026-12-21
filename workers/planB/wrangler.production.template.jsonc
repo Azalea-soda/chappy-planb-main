@@ -1,6 +1,6 @@
 // Production deployment template for Chappy Plan-B.
-// NOT DEPLOYABLE YET: replace database_id only after creating the approved
-// chappy-main-memory D1 database. Apply schema.sql only after explicit approval.
+// NOT DEPLOYABLE YET: this template points to the already existing Plan-B D1.
+// Apply schema.sql only after explicit approval; deployment also requires a separate approval.
 // Keep wrangler.jsonc local-only; do not point it at a remote database.
 //
 // Before deployment, set these encrypted secrets with Wrangler:
@@ -25,8 +25,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "chappy-main-memory",
-      "database_id": "REPLACE_AFTER_D1_CREATION"
+      "database_name": "chappy-planb-sandbox",
+      "database_id": "e67aa1e3-1e11-477f-9bfb-91799c289bdf"
     }
   ]
 }
