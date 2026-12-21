@@ -51,3 +51,5 @@ jobs:
             git commit -m "Import Plan-B application source"
             git push origin HEAD:main
           fi
+
+# Re-run the approved Plan-B source import.
