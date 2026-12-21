@@ -12,14 +12,17 @@ const port = "8788";
 const adminPassword = "local-soft-delete-check-only";
 const ip = "127.0.0.1";
 const wrangler = ["--yes", "wrangler@4.173.1"];
+const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
+const spawnOptions = {
+  cwd: root,
+  stdio: ["ignore", "pipe", "pipe"],
+  env: { ...process.env, NO_COLOR: "1" },
+  ...(process.platform === "win32" ? { shell: true } : {})
+};
 
 function run(commandArgs) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn("npx", [...wrangler, ...commandArgs], {
-      cwd: root,
-      stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, NO_COLOR: "1" }
-    });
+    const child = spawn(npxCommand, [...wrangler, ...commandArgs], spawnOptions);
     let output = "";
     child.stdout.on("data", chunk => { output += chunk.toString(); });
     child.stderr.on("data", chunk => { output += chunk.toString(); });
@@ -56,6 +59,7 @@ let server;
 let serverOutput = "";
 let adminToken = "";
 let deviceToken = "";
+let completed = false;
 
 try {
   // This state directory is disposable and isolated from the ordinary Plan-B local state.
@@ -69,16 +73,12 @@ try {
   ]);
   console.log("PASS: isolated integration D1 initialized from repository schema");
 
-  server = spawn("npx", [
+  server = spawn(npxCommand, [
     ...wrangler, "dev", "--local", "--config", config,
     "--ip", "127.0.0.1", "--port", port,
     "--persist-to", persist,
     "--var", "CHAPPY_ADMIN_PASSWORD:" + adminPassword
-  ], {
-    cwd: root,
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, NO_COLOR: "1" }
-  });
+  ], spawnOptions);
   server.stdout.on("data", chunk => { serverOutput += chunk.toString(); });
   server.stderr.on("data", chunk => { serverOutput += chunk.toString(); });
 
@@ -196,6 +196,7 @@ try {
   }
 
   console.log("PASS: all isolated soft-delete behavior checks completed");
+  completed = true;
 } finally {
   if (server && server.exitCode === null) {
     server.kill("SIGTERM");
@@ -205,8 +206,6 @@ try {
     });
     if (server.exitCode === null) server.kill("SIGKILL");
   }
-  // Preserve logs on failure; successful runs remove only this dedicated disposable state.
-  if (server && server.exitCode !== null && !serverOutput.includes("fatal")) {
-    // The caller can remove this ignored directory after reviewing a successful run.
-  }
+  // Preserve the isolated state on failure for diagnosis; remove it after a clean run.
+  if (completed) rmSync(persist, { recursive: true, force: true });
 }
