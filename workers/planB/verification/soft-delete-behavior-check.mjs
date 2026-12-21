@@ -1,28 +1,34 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const root = process.cwd();
 const config = resolve(root, "workers/planB/wrangler.integration.jsonc");
 const schema = resolve(root, "workers/planB/schema.sql");
-const persist = resolve(root, "workers/planB/.soft-delete-state");
+const persist = resolve(root, "workers/planB/.soft-delete-state-" + process.pid);
 const origin = "http://127.0.0.1:8788";
 const base = origin;
 const port = "8788";
 const adminPassword = "local-soft-delete-check-only";
 const ip = "127.0.0.1";
-const wrangler = ["--yes", "wrangler@4.173.1"];
-const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
+const wrangler = ["--yes", "wrangler@4.176.1"];
+const npxCli = resolve(dirname(process.execPath), "node_modules/npm/bin/npx-cli.js");
 const spawnOptions = {
   cwd: root,
   stdio: ["ignore", "pipe", "pipe"],
-  env: { ...process.env, NO_COLOR: "1" },
-  ...(process.platform === "win32" ? { shell: true } : {})
+  env: { ...process.env, NO_COLOR: "1" }
 };
+
+function spawnWrangler(commandArgs) {
+  if (!existsSync(npxCli)) {
+    throw new Error("npm npx-cli.js was not found beside the active Node.js installation: " + npxCli);
+  }
+  return spawn(process.execPath, [npxCli, ...wrangler, ...commandArgs], spawnOptions);
+}
 
 function run(commandArgs) {
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(npxCommand, [...wrangler, ...commandArgs], spawnOptions);
+    const child = spawnWrangler(commandArgs);
     let output = "";
     child.stdout.on("data", chunk => { output += chunk.toString(); });
     child.stderr.on("data", chunk => { output += chunk.toString(); });
@@ -62,8 +68,7 @@ let deviceToken = "";
 let completed = false;
 
 try {
-  // This state directory is disposable and isolated from the ordinary Plan-B local state.
-  rmSync(persist, { recursive: true, force: true });
+  // Each run gets its own isolated state directory. Never erase a prior run at startup.
   mkdirSync(persist, { recursive: true });
 
   await run([
@@ -73,12 +78,12 @@ try {
   ]);
   console.log("PASS: isolated integration D1 initialized from repository schema");
 
-  server = spawn(npxCommand, [
-    ...wrangler, "dev", "--local", "--config", config,
+  server = spawnWrangler([
+    "dev", "--local", "--config", config,
     "--ip", "127.0.0.1", "--port", port,
     "--persist-to", persist,
     "--var", "CHAPPY_ADMIN_PASSWORD:" + adminPassword
-  ], spawnOptions);
+  ]);
   server.stdout.on("data", chunk => { serverOutput += chunk.toString(); });
   server.stderr.on("data", chunk => { serverOutput += chunk.toString(); });
 
