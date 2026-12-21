@@ -467,6 +467,10 @@
       });
       contentWrap.append(body, expandButton);
 
+      const bodyRow = document.createElement('div');
+      bodyRow.className = 'record-body-row';
+      bodyRow.append(contentWrap);
+
       if (!record.deleted_at) {
         const statusActions = document.createElement('div');
         statusActions.className = 'record-state-actions';
@@ -487,10 +491,6 @@
         );
         bodyRow.append(statusActions);
       }
-
-      const bodyRow = document.createElement('div');
-      bodyRow.className = 'record-body-row';
-      bodyRow.append(contentWrap);
 
       card.append(head, bodyRow);
       recordsEl.append(card);
