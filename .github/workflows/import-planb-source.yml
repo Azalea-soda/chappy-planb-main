@@ -1,6 +1,7 @@
 name: Import Plan-B source from archive repository
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
