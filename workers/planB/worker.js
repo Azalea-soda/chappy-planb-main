@@ -946,6 +946,12 @@ export default {
         if (path === "/admin/pending-memory-items") return await handlePendingMemoryItems(body, env, cors);
       }
 
+      // /memory-candidates is reserved for administrators; conversation retrieval uses its own device-auth route.
+      if (path === "/memory-candidates") {
+        if (!await requireAdmin(request, env)) return json({ error: "管理者認証の有効期限が切れています" }, 401, cors);
+        return await handleCandidates(body, env, cors, true);
+      }
+
       if (NOT_IMPLEMENTED.has(path)) {
         return json({
           error: "この機能はまだ実装中です",
@@ -954,12 +960,12 @@ export default {
         }, 501, cors);
       }
 
-      if (path === "/memory-extract" || path === "/memory-candidates" || path === "/speak" || path === "/" || path === "/chat" ||
+      if (path === "/memory-extract" || path === "/conversation-memory-candidates" || path === "/speak" || path === "/" || path === "/chat" ||
           Object.prototype.hasOwnProperty.call(READ_ROUTES, path)) {
         if (!await requireDevice(request, env)) {
           return json({ error: "端末認証に失敗しました" }, 401, cors);
         }
-        if (path === "/memory-candidates") return await handleCandidates(body, env, cors, false);
+        if (path === "/conversation-memory-candidates") return await handleCandidates(body, env, cors, false);
         if (path === "/memory-extract") return await handleMemoryExtract(body, env, cors);
         if (path === "/speak") return await handleSpeak(body, env, cors);
         if (path === "/" || path === "/chat") return await handleChat(body, env, cors);
