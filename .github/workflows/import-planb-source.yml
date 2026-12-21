@@ -1,0 +1,52 @@
+name: Import Plan-B source from archive repository
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/import-planb-source.yml
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out destination repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Check out read-only source snapshot
+        uses: actions/checkout@v4
+        with:
+          repository: Azalea-soda/chappy-room-main
+          ref: planB-consolidation-2026-12-18
+          path: source
+          persist-credentials: false
+      - name: Copy approved Plan-B paths
+        shell: bash
+        run: |
+          mkdir -p .github/workflows preview workers/planB
+          cp -a source/.github/workflows/. .github/workflows/
+          cp -a source/preview/. preview/
+          cp -a source/workers/planB/. workers/planB/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path(".github/workflows/pages-deploy.yml")
+          s = p.read_text(encoding="utf-8")
+          s = s.replace("ref: planB-consolidation-2026-12-18", "ref: main")
+          p.write_text(s, encoding="utf-8")
+          PY
+      - name: Commit imported source
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/workflows preview workers/planB
+          if git diff --cached --quiet; then
+            echo "No source changes to import."
+          else
+            git commit -m "Import Plan-B application source"
+            git push origin HEAD:main
+          fi
