@@ -16,6 +16,12 @@
 - Pre-change backups for the route/prompt/admin copy are stored under `chappy-backup/backups/2026-12-21/before-conversation-candidate-route-cleanup/`.
 - The earlier authentication verification script referenced the old route contract; it has now been aligned with admin-only and device-only candidate routes.
 
+## Soft-delete work in progress
+- Soft-delete implementation is being prepared on branch `feature/soft-delete-records-2026-12-21`; `main` remains unchanged.
+- Formal M/C/fixed-rule records retain their original IDs, content, status and provenance; `deleted_at` marks deletion.
+- Deleted records are excluded from normal app reads, chat memory-extraction context, and candidate add/correction targets; admin list retains them as read-only entries.
+- Migration `0003_soft_delete.sql` is source-only and must not be applied to any D1 without separate explicit approval.
+
 ## Not yet verified / blockers
 - Runtime: NOT VERIFIED. No live Plan-B Worker is connected or deployed.
 - External chat, voice synthesis and memory extraction are blocked by `CHAPPY_LOCAL_ONLY=true` in the current Wrangler config.
