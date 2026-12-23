@@ -3,8 +3,8 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-const config = "workers/planB/wrangler.integration.jsonc";
-const persist = "workers/planB/.integration-state-8791";
+const config = "workers/planB/wrangler.integration-rerun.jsonc";
+const persist = "workers/planB/.integration-state-8792";
 const database = "chappy-planb-integration-sandbox";
 const npxCli = resolve(dirname(process.execPath), "node_modules/npm/bin/npx-cli.js");
 if (!existsSync(npxCli)) throw new Error("npm's npx-cli.js was not found at: " + npxCli);
@@ -27,10 +27,10 @@ if (existsSync(persist)) throw new Error("Refusing to reuse existing integration
 run(["--file", "workers/planB/schema.sql"], "Create isolated integration D1");
 run(["--command", "INSERT INTO device_tokens (id, token_hash, created_at, revoked_at, label) VALUES ('synthetic-integration-device', " + quote(tokenHash) + ", " + quote(new Date().toISOString()) + ", NULL, '架空の接続確認端末'), ('synthetic-revoked-device', " + quote(revokedTokenHash) + ", " + quote(new Date().toISOString()) + ", " + quote(new Date().toISOString()) + ", '架空の失効済み端末');"], "Seed synthetic active and revoked device tokens");
 
-const origin = "http://127.0.0.1:8791";
+const origin = "http://127.0.0.1:8792";
 const server = spawn(process.execPath, [
   npxCli, "--yes", "wrangler@4.173.1", "dev", "--local", "--config", config,
-  "--ip", "127.0.0.1", "--port", "8791", "--persist-to", persist
+  "--ip", "127.0.0.1", "--port", "8792", "--persist-to", persist
 ], {
   detached: process.platform !== "win32",
   stdio: ["ignore", "pipe", "pipe"],
