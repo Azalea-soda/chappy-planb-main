@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 
 const config = "workers/planB/wrangler.integration-rerun.jsonc";
 const persist = "workers/planB/.integration-state-8792";
-const database = "chappy-planb-integration-sandbox";
+const database = "chappy-planb-integration-rerun-sandbox";
 const npxCli = resolve(dirname(process.execPath), "node_modules/npm/bin/npx-cli.js");
 if (!existsSync(npxCli)) throw new Error("npm's npx-cli.js was not found at: " + npxCli);
 const base = ["--yes", "wrangler@4.173.1", "d1", "execute", database, "--local", "--config", config, "--persist-to", persist];
