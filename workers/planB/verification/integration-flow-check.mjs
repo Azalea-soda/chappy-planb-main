@@ -155,7 +155,7 @@ try {
   }
   console.log("PASS: conversation reaches extraction and one pending candidate is saved.");
 
-  const listed = await post("/memory-candidates", { action: "list" });
+  const listed = await post("/conversation-memory-candidates", { action: "list" });
   const listedData = await listed.response.json();
   if (listed.status !== 200 || !listedData.candidates?.some(item =>
     item.content === "架空の会話から抽出された花の記憶"
