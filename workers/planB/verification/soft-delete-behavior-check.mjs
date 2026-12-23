@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
@@ -204,12 +204,26 @@ try {
   completed = true;
 } finally {
   if (server && server.exitCode === null) {
-    server.kill("SIGTERM");
-    await new Promise(resolvePromise => {
-      const timer = setTimeout(resolvePromise, 4000);
+    if (process.platform === "win32") {
+      // Wrangler starts workerd as a descendant; stop only this verification process tree.
+      const stopped = spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true
+      });
+      if (stopped.error || stopped.status !== 0) {
+        throw new Error("Could not stop the isolated Wrangler process tree safely: " +
+          (stopped.error?.message || "taskkill exit " + stopped.status));
+      }
+    } else {
+      server.kill("SIGTERM");
+    }
+    await new Promise((resolvePromise, reject) => {
+      if (server.exitCode !== null) return resolvePromise();
+      const timer = setTimeout(() => reject(
+        new Error("Wrangler process did not exit after process-tree cleanup.")
+      ), 5000);
       server.once("exit", () => { clearTimeout(timer); resolvePromise(); });
     });
-    if (server.exitCode === null) server.kill("SIGKILL");
   }
   // Preserve the isolated state on failure for diagnosis; remove it after a clean run.
   if (completed) rmSync(persist, { recursive: true, force: true });
