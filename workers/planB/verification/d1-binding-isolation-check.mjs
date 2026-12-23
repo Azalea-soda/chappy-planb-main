@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const persist = resolve("workers/planB/.local-state");
 const configPath = resolve(persist, "d1-probe-wrangler.jsonc");
@@ -45,8 +45,12 @@ writeFileSync(configPath, JSON.stringify({
 }, null, 2));
 
 let output = "";
-const server = spawn("npx", [
-  "--yes", "wrangler@4.173.1", "dev", "--local",
+const npxCli = resolve(dirname(process.execPath), "node_modules/npm/bin/npx-cli.js");
+if (!existsSync(npxCli)) {
+  throw new Error("npm's npx-cli.js was not found at: " + npxCli);
+}
+const server = spawn(process.execPath, [
+  npxCli, "--yes", "wrangler@4.173.1", "dev", "--local",
   "--config", configPath, "--ip", "127.0.0.1", "--port", port,
   "--persist-to", persist
 ], {
