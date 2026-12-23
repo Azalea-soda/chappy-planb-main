@@ -7,8 +7,6 @@ on:
     paths:
       - "preview/**"
       - ".github/workflows/pages-deploy.yml"
-  workflow_dispatch:
-
 permissions:
   contents: read
   pages: write
