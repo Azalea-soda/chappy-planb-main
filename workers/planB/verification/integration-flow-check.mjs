@@ -1,10 +1,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const config = "workers/planB/wrangler.integration.jsonc";
-const persist = "workers/planB/.integration-state";
+const persist = "workers/planB/.integration-state-8791";
 const database = "chappy-planb-integration-sandbox";
 const npxCli = resolve(dirname(process.execPath), "node_modules/npm/bin/npx-cli.js");
 if (!existsSync(npxCli)) throw new Error("npm's npx-cli.js was not found at: " + npxCli);
@@ -23,14 +23,14 @@ const revokedToken = "synthetic-planb-revoked-device";
 const revokedTokenHash = createHash("sha256").update(revokedToken).digest("hex");
 const quote = value => "'" + String(value).replaceAll("'", "''") + "'";
 
-rmSync(persist, { recursive: true, force: true });
+if (existsSync(persist)) throw new Error("Refusing to reuse existing integration state; preserve it and choose a new isolated persist directory: " + persist);
 run(["--file", "workers/planB/schema.sql"], "Create isolated integration D1");
 run(["--command", "INSERT INTO device_tokens (id, token_hash, created_at, revoked_at, label) VALUES ('synthetic-integration-device', " + quote(tokenHash) + ", " + quote(new Date().toISOString()) + ", NULL, '架空の接続確認端末'), ('synthetic-revoked-device', " + quote(revokedTokenHash) + ", " + quote(new Date().toISOString()) + ", " + quote(new Date().toISOString()) + ", '架空の失効済み端末');"], "Seed synthetic active and revoked device tokens");
 
-const origin = "http://127.0.0.1:8788";
+const origin = "http://127.0.0.1:8791";
 const server = spawn(process.execPath, [
   npxCli, "--yes", "wrangler@4.173.1", "dev", "--local", "--config", config,
-  "--ip", "127.0.0.1", "--port", "8788", "--persist-to", persist
+  "--ip", "127.0.0.1", "--port", "8791", "--persist-to", persist
 ], {
   detached: process.platform !== "win32",
   stdio: ["ignore", "pipe", "pipe"],
@@ -181,8 +181,13 @@ try {
       const timeout = setTimeout(resolve, 3000);
       server.once("exit", () => { clearTimeout(timeout); resolve(); });
     });
-    try {
-      if (process.platform !== "win32" && server.pid) process.kill(-server.pid, "SIGKILL");
-    } catch {}
+    if (process.platform === "win32" && server.pid) {
+      const treeKill = spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], {
+        stdio: "ignore", env: { ...process.env, NO_COLOR: "1" }, timeout: 10000
+      });
+      if (treeKill.error) console.error("WARNING: could not confirm Windows Wrangler process-tree cleanup:", treeKill.error.message);
+    } else {
+      try { if (server.pid) process.kill(-server.pid, "SIGKILL"); } catch {}
+    }
   }
 }
