@@ -172,6 +172,15 @@ try {
   console.log("PASS: repeated extraction does not create a duplicate candidate.");
   console.log("PASS: complete local conversation → reply → extraction → D1 candidate → refresh flow.");
 } finally {
+  if (process.platform === "win32" && server.pid) {
+    const treeKill = spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], {
+      stdio: "ignore", env: { ...process.env, NO_COLOR: "1" }, timeout: 10000
+    });
+    if (treeKill.error || treeKill.status !== 0) {
+      console.error("WARNING: Windows Wrangler process-tree cleanup needs manual verification:",
+        treeKill.error?.message || `taskkill exited with status ${treeKill.status}`);
+    }
+  }
   if (server.exitCode === null) {
     try {
       if (process.platform !== "win32" && server.pid) process.kill(-server.pid, "SIGTERM");
@@ -181,12 +190,7 @@ try {
       const timeout = setTimeout(resolve, 3000);
       server.once("exit", () => { clearTimeout(timeout); resolve(); });
     });
-    if (process.platform === "win32" && server.pid) {
-      const treeKill = spawnSync("taskkill", ["/PID", String(server.pid), "/T", "/F"], {
-        stdio: "ignore", env: { ...process.env, NO_COLOR: "1" }, timeout: 10000
-      });
-      if (treeKill.error) console.error("WARNING: could not confirm Windows Wrangler process-tree cleanup:", treeKill.error.message);
-    } else {
+    if (process.platform !== "win32") {
       try { if (server.pid) process.kill(-server.pid, "SIGKILL"); } catch {}
     }
   }
