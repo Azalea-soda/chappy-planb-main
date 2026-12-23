@@ -1,14 +1,17 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const config = "workers/planB/wrangler.integration.jsonc";
 const persist = "workers/planB/.integration-state";
 const database = "chappy-planb-integration-sandbox";
+const npxCli = resolve(dirname(process.execPath), "node_modules/npm/bin/npx-cli.js");
+if (!existsSync(npxCli)) throw new Error("npm's npx-cli.js was not found at: " + npxCli);
 const base = ["--yes", "wrangler@4.173.1", "d1", "execute", database, "--local", "--config", config, "--persist-to", persist];
 const run = (args, label) => {
   console.log(label);
-  const result = spawnSync("npx", [...base, ...args], {
+  const result = spawnSync(process.execPath, [npxCli, ...base, ...args], {
     stdio: "inherit", env: { ...process.env, NO_COLOR: "1" }, timeout: 60000
   });
   if (result.error) throw result.error;
@@ -25,8 +28,8 @@ run(["--file", "workers/planB/schema.sql"], "Create isolated integration D1");
 run(["--command", "INSERT INTO device_tokens (id, token_hash, created_at, revoked_at, label) VALUES ('synthetic-integration-device', " + quote(tokenHash) + ", " + quote(new Date().toISOString()) + ", NULL, '架空の接続確認端末'), ('synthetic-revoked-device', " + quote(revokedTokenHash) + ", " + quote(new Date().toISOString()) + ", " + quote(new Date().toISOString()) + ", '架空の失効済み端末');"], "Seed synthetic active and revoked device tokens");
 
 const origin = "http://127.0.0.1:8788";
-const server = spawn("npx", [
-  "--yes", "wrangler@4.173.1", "dev", "--local", "--config", config,
+const server = spawn(process.execPath, [
+  npxCli, "--yes", "wrangler@4.173.1", "dev", "--local", "--config", config,
   "--ip", "127.0.0.1", "--port", "8788", "--persist-to", persist
 ], {
   detached: process.platform !== "win32",
