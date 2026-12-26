@@ -1,7 +1,7 @@
 // Chappy shared Worker connection settings.
 // Keep empty until the actual Plan-B Worker URL has been deployed and verified.
 // Never fall back to the retired TEST Worker.
-window.CHAPPY_WORKER_URL = "";
+window.CHAPPY_WORKER_URL = "https://super-violet-planb.nanami-moca.workers.dev";
 
 window.getPlanBWorkerUrl = function (path) {
   const baseUrl = window.CHAPPY_WORKER_URL;
