@@ -15,6 +15,7 @@
   "name": "super-violet-planb",
   "main": "worker.js",
   "compatibility_date": "2026-12-08",
+  "previews": {},
   "workers_dev": true,
   "vars": {
     "ALLOWED_ORIGINS": "https://azalea-soda.github.io"

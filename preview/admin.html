@@ -399,15 +399,17 @@
   }
   function renderRecords() {
     recordsEl.replaceChildren();
-    const counts = { total: currentRecords.length, active: 0, ended: 0, cancelled: 0 };
+    const counts = { total: currentRecords.length, active: 0, ended: 0, cancelled: 0, deleted: 0 };
     for (const record of currentRecords) {
-      if (record.status === '継続中') counts.active++;
+      if (record.deleted_at) counts.deleted++;
+      else if (record.status === '継続中') counts.active++;
       else if (record.status === '終了') counts.ended++;
       else if (record.status === '取り消し') counts.cancelled++;
     }
     recordSummary.textContent =
       '現在の記録数：' + counts.total + '件 ／ 継続中：' + counts.active +
-      '件 ／ 終了：' + counts.ended + '件 ／ 取り消し：' + counts.cancelled + '件';
+      '件 ／ 終了：' + counts.ended + '件 ／ 取り消し：' + counts.cancelled +
+      '件 ／ 削除済み：' + counts.deleted + '件';
     if (!currentRecords.length) {
       const empty = document.createElement('p');
       empty.className = 'muted';
@@ -421,20 +423,28 @@
 
       const meta = document.createElement('div');
       meta.className = 'record-meta';
+      const deletedDate = record.deleted_at ? new Date(record.deleted_at) : null;
+      const deletedLabel = deletedDate
+        ? (Number.isNaN(deletedDate.getTime()) ? record.deleted_at : deletedDate.toLocaleString('ja-JP'))
+        : '';
+      const stateLabel = record.deleted_at ? '削除済み（' + deletedLabel + '）' : (record.status || '');
       meta.textContent = (record.id || '') + ' ／ ' + (record.category || '') +
         (activeRoom === 'fixed_rules' ? '' : ' ／ ' + (record.drawer_name || '引き出し未設定')) +
-        ' ／ ' + (record.status || '') + ' ／ ' + (record.origin_label || '出所不明');
+        ' ／ ' + stateLabel + ' ／ ' + (record.origin_label || '出所不明');
 
       const editActions = document.createElement('div');
       editActions.className = 'record-edit-actions';
-      editActions.append(
-        makeButton('修正', 'secondary', () => beginEdit(record)),
-        makeButton('追記', 'secondary', () => appendRecord(record))
-      );
+      if (!record.deleted_at) {
+        editActions.append(
+          makeButton('修正', 'secondary', () => beginEdit(record)),
+          makeButton('追記', 'secondary', () => appendRecord(record))
+        );
+      }
 
       const head = document.createElement('div');
       head.className = 'record-head';
-      head.append(meta, editActions);
+      head.append(meta);
+      if (!record.deleted_at) head.append(editActions);
 
       const contentWrap = document.createElement('div');
       contentWrap.className = 'record-content-wrap';
@@ -457,27 +467,30 @@
       });
       contentWrap.append(body, expandButton);
 
-      const statusActions = document.createElement('div');
-      statusActions.className = 'record-state-actions';
-      const statusSelect = document.createElement('select');
-      statusSelect.setAttribute('aria-label', record.id + ' の状態');
-      for (const status of ['継続中', '終了', '取り消し']) {
-        const option = document.createElement('option');
-        option.value = status;
-        option.textContent = status;
-        statusSelect.append(option);
-      }
-      statusSelect.value = ['継続中', '終了', '取り消し'].includes(record.status)
-        ? record.status : '継続中';
-      statusSelect.addEventListener('change', () => changeStatus(record, statusSelect));
-      statusActions.append(
-        statusSelect,
-        makeButton('削除', 'danger', () => deleteRecord(record))
-      );
-
       const bodyRow = document.createElement('div');
       bodyRow.className = 'record-body-row';
-      bodyRow.append(contentWrap, statusActions);
+      bodyRow.append(contentWrap);
+
+      if (!record.deleted_at) {
+        const statusActions = document.createElement('div');
+        statusActions.className = 'record-state-actions';
+        const statusSelect = document.createElement('select');
+        statusSelect.setAttribute('aria-label', record.id + ' の状態');
+        for (const status of ['継続中', '終了', '取り消し']) {
+          const option = document.createElement('option');
+          option.value = status;
+          option.textContent = status;
+          statusSelect.append(option);
+        }
+        statusSelect.value = ['継続中', '終了', '取り消し'].includes(record.status)
+          ? record.status : '継続中';
+        statusSelect.addEventListener('change', () => changeStatus(record, statusSelect));
+        statusActions.append(
+          statusSelect,
+          makeButton('削除', 'danger', () => deleteRecord(record))
+        );
+        bodyRow.append(statusActions);
+      }
 
       card.append(head, bodyRow);
       recordsEl.append(card);
@@ -531,7 +544,7 @@
     }
   }
   async function deleteRecord(record) {
-    if (!window.confirm('「' + (record.content || '').slice(0, 70) + '」を完全に削除するよ。元に戻せないけど、本当にいい？')) return;
+    if (!window.confirm('「' + (record.content || '').slice(0, 70) + '」を削除済みとして残すよ。チャッピーの会話では使われなくなり、クリスマス版では復元できないよ。実行する？')) return;
     try {
       await api('/admin/records', { action: 'delete', room: activeRoom, id: record.id });
       if (editingId === record.id) resetForm();
