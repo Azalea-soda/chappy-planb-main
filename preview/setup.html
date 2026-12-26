@@ -72,6 +72,7 @@
   </form>
 
   <div id="message" role="status"></div>
+  <button id="retryCheck" type="button" hidden>もう一度確認する</button>
   <a id="openChappy" href="./index.html" hidden>チャッピーを開く</a>
 
   <script src="./worker-config.js"></script>
@@ -83,6 +84,7 @@
     const message = document.getElementById("message");
     const openChappy = document.getElementById("openChappy");
     const togglePasswordButton = document.getElementById("togglePasswordButton");
+    const retryCheck = document.getElementById("retryCheck");
 
     togglePasswordButton.addEventListener("click", () => {
       const isVisible = passwordInput.type === "text";
@@ -91,11 +93,55 @@
       togglePasswordButton.setAttribute("aria-pressed", String(!isVisible));
     });
 
-    if (localStorage.getItem(TOKEN_KEY)) {
+    async function checkExistingRegistration() {
+      const savedToken = localStorage.getItem(TOKEN_KEY);
+      retryCheck.hidden = true;
+      openChappy.hidden = true;
+
+      if (!savedToken) {
+        form.hidden = false;
+        message.textContent = "";
+        return;
+      }
+
       form.hidden = true;
-      message.textContent = "この端末は登録済みだよ。ホーム画面のチャッピーのアイコンからお話しできるよ🐾";
-      openChappy.hidden = false;
+      message.textContent = "登録状態を確認しているよ。少し待ってね…";
+
+      try {
+        const response = await fetch(window.getPlanBWorkerUrl("/fixed-rules"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Authorization": "Bearer " + savedToken
+          },
+          body: JSON.stringify({ action: "list" })
+        });
+
+        if (response.status === 401) {
+          localStorage.removeItem(TOKEN_KEY);
+          form.hidden = false;
+          message.textContent = "端末登録の期限が切れているか、登録情報が無効だよ。もう一度登録してね。";
+          return;
+        }
+        if (!response.ok) {
+          throw new Error("登録状態を確認できませんでした");
+        }
+
+        const data = await response.json();
+        if (!Array.isArray(data && data.fixedRules)) {
+          throw new Error("登録状態の応答を確認できませんでした");
+        }
+
+        message.textContent = "この端末は登録済みだよ。ホーム画面のチャッピーのアイコンからお話しできるよ🐾";
+        openChappy.hidden = false;
+      } catch (error) {
+        message.textContent = "通信がうまくいかず、登録状態を確認できなかったよ。通信を確認して、もう一度試してね。";
+        retryCheck.hidden = false;
+      }
     }
+
+    retryCheck.addEventListener("click", checkExistingRegistration);
+    checkExistingRegistration();
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
