@@ -27,6 +27,32 @@
       background-color: #1a1a2e;
     }
 
+    #auth-gate {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      padding: 28px;
+      color: #ffffff;
+      text-align: center;
+      line-height: 1.8;
+      background: #1a1a2e;
+    }
+    #auth-gate button {
+      border: 0;
+      border-radius: 12px;
+      padding: 12px 24px;
+      background: #e9a34b;
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    #auth-gate[hidden] { display: none !important; }
+
     #app-container {
       position: relative;
       width: 100%;
@@ -280,7 +306,12 @@
 </head>
 <body>
 
-  <div id="app-container">
+  <div id="auth-gate" role="status">
+    <p id="auth-gate-message">端末を確認しているよ。少し待ってね。</p>
+    <button id="auth-retry-button" type="button" hidden>もう一度確認する</button>
+  </div>
+
+  <div id="app-container" style="display: none;">
 
     <div id="chat-scroll-area">
       <div class="chat-bubble bubble-chappy">
@@ -327,6 +358,10 @@
   <script>
     // --- アプリ設定 ---
     const TOKEN_KEY = "chappy_device_token_planb";
+    const appContainer = document.getElementById("app-container");
+    const authGate = document.getElementById("auth-gate");
+    const authGateMessage = document.getElementById("auth-gate-message");
+    const authRetryButton = document.getElementById("auth-retry-button");
 
     // --- アプリ情報（正式公開時に更新日・実ビルド番号・説明書URLを確定） ---
     // バージョンと説明書は対象バージョンで対応づける。初版PDF完成後にURLを設定する。
@@ -1687,10 +1722,56 @@ function speakChappyVoice(text, callback, replyShownAt) {
       }
     }
 
-    // ページ表示直後にD1の知識を先読みし、最初の会話での待ち時間を減らす
-    loadChappyKnowledge().catch(error => {
-      console.warn('[先読み] D1の読み込みに失敗しました。会話開始時に再試行します（詳細非表示）。');
-    });
+    // 会話画面を表示する前に、保存済み端末トークンをWorkerで確認する。
+    async function initializeApp() {
+      authRetryButton.hidden = true;
+      authGateMessage.textContent = "端末を確認しているよ。少し待ってね。";
+
+      const deviceToken = localStorage.getItem(TOKEN_KEY);
+      if (!deviceToken) {
+        window.location.replace("./setup.html");
+        return;
+      }
+
+      try {
+        const response = await fetch(window.getPlanBWorkerUrl("/fixed-rules"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Authorization": "Bearer " + deviceToken
+          },
+          body: JSON.stringify({ action: "list" })
+        });
+
+        if (response.status === 401) {
+          localStorage.removeItem(TOKEN_KEY);
+          window.location.replace("./setup.html");
+          return;
+        }
+        if (!response.ok) {
+          throw new Error("端末確認に失敗しました");
+        }
+
+        const data = await response.json();
+        if (!Array.isArray(data && data.fixedRules)) {
+          throw new Error("端末確認の応答を確認できませんでした");
+        }
+
+        authGate.hidden = true;
+        appContainer.style.display = "";
+        // 認証が通った後にだけ、通常の知識読み込みを開始する。
+        loadChappyKnowledge().catch(() => {
+          console.warn("[先読み] D1の読み込みに失敗しました。会話開始時に再試行します（詳細非表示）。");
+        });
+      } catch (error) {
+        authGateMessage.textContent =
+          "通信がうまくいかず、端末を確認できなかったよ。通信を確認して、もう一度試してね。";
+        authRetryButton.hidden = false;
+      }
+    }
+
+    authRetryButton.addEventListener("click", initializeApp);
+    initializeApp();
   </script>
 </body>
 </html>
