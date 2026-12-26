@@ -16,7 +16,7 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-25",
   "workers_dev": true,
-  "preview_urls": true,
+  "preview_urls": false,
   "vars": {
     "ALLOWED_ORIGINS": "https://azalea-soda.github.io"
   },
