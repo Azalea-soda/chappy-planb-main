@@ -43,7 +43,7 @@ assert len(parser.ids) == len(set(parser.ids)), "Admin page contains duplicate e
 
 required_ids = {
     "loginPanel", "loginForm", "adminPassword", "manager", "recordForm",
-    "category", "drawerName", "content", "pendingCandidates", "records",
+    "category", "drawerName", "content", "pendingCandidates", "pendingTitle", "pendingDescription", "recordEditorPanel", "recordsPanel", "records",
     "recordSummary", "refreshButton", "logoutButton", "message",
 }
 missing_ids = sorted(required_ids - set(parser.ids))
@@ -54,6 +54,12 @@ assert "const API_URL = window.CHAPPY_WORKER_URL || '';" in html, "Admin API mus
 assert "if (!API_URL)" in html, "Admin page must safely stop when the Worker URL is blank"
 assert "/admin/records" in html, "Formal record API route marker missing"
 assert "/admin/pending-memory-items" in html, "Pending-memory API route marker missing"
+assert 'data-room="unknown"' in html, "Dedicated unknown admin view is missing"
+assert "action: 'list', domain" in html, "Pending candidates must be loaded per domain"
+assert "action: 'route'" in html, "Unknown candidates must support routing"
+assert "対象外・取り消し" in html, "Unknown view must support out-of-scope resolution"
+assert "正式登録はまだ行わないよ" in html, "Routing must not imply formal registration"
+assert "recordEditorPanel').hidden = unknownView" in html, "Unknown view must hide formal record editor"
 
 render_start = html.find("function renderRecords()")
 assert render_start >= 0, "Formal record renderer not found"
