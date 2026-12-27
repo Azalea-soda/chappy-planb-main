@@ -768,7 +768,7 @@ async function handlePendingMemoryItems(body, env, cors) {
     const item = await env.DB.prepare("SELECT id, content_original FROM pending_memory_items WHERE id = ? AND domain = 'unknown' AND status = 'new'").bind(body.id).first();
     if (!item) return json({ error: "未解決の候補が見つからないか、既に処理されています" }, 409, cors);
     const category = body.category.trim();
-    const fingerprint = await sha256(JSON.stringify([body.domain, "new", category, drawer, item.content_original, null]));
+    const fingerprint = await sha256(JSON.stringify([body.domain, "new", category, drawer, item.content_original, null, item.id]));
     const timestamp = new Date().toISOString();
     const results = await env.DB.batch([
       env.DB.prepare("INSERT INTO unknown_item_events (id, pending_item_id, action, from_domain, to_domain, note, created_at) SELECT ?, id, 'routed', 'unknown', ?, ?, ? FROM pending_memory_items WHERE id = ? AND domain = 'unknown' AND status = 'new'").bind(crypto.randomUUID(), body.domain, "振り分け先：" + body.domain, timestamp, item.id),
