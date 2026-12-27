@@ -21,7 +21,7 @@
     button.danger { background: #b84c43; }
     button:disabled { opacity: .55; cursor: wait; }
     label { display: block; font-weight: 700; margin: 12px 0 6px; }
-    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
     .tabs button { margin: 0; padding: 10px 5px; background: #e9dfd2; color: #554638; }
     .tabs button[aria-pressed="true"] { background: #d99545; color: white; }
     .record { border: 0; border-bottom: 1px solid #eadcc9; border-radius: 0; padding: 9px 0; margin: 0; background: transparent; }
@@ -115,11 +115,12 @@
         <button type="button" data-room="mother_memories" aria-pressed="true">M：お母さん</button>
         <button type="button" data-room="chappy_profile" aria-pressed="false">C：チャッピー</button>
         <button type="button" data-room="fixed_rules" aria-pressed="false">固定ルール</button>
+        <button type="button" data-room="unknown" aria-pressed="false">unknown</button>
       </div>
-      <p class="muted">記憶の追加・修正・状態変更・削除ができるよ。固定ルールは自動記憶の対象にはならないよ。</p>
+      <p class="muted">M・C・固定ルールは各ページで候補を確認するよ。unknownは専用ページで未解決の発言を整理するよ。</p>
     </div>
 
-    <section class="panel">
+    <section id="recordEditorPanel" class="panel">
       <h2 id="formTitle">記憶を追加</h2>
       <form id="recordForm">
         <label for="category">ジャンル</label>
@@ -142,12 +143,12 @@
     </section>
 
     <section class="panel">
-      <h2>会話から届いた記憶候補</h2>
-      <p class="muted">会話から届いた未確認の記憶候補だよ。チャッピーは会話の参考情報として活用できるけれど、ここで確認するまでは正式な記憶として確定していないよ。内容を確認して、必要なら誤りを修正したり、正式な記憶に追加したりできるよ。</p>
+      <h2 id="pendingTitle">M：お母さんの記憶候補</h2>
+      <p id="pendingDescription" class="muted">このページの領域に届いた候補だけを確認できるよ。正式登録するかどうかは、お姉さんが判断するよ。</p>
       <div id="pendingCandidates"></div>
     </section>
 
-    <section class="panel">
+    <section id="recordsPanel" class="panel">
       <h2><button id="recordsToggle" class="section-toggle" type="button" aria-expanded="true" aria-controls="recordsContent">
         <span>保存されている記録</span><span id="recordsToggleIcon" class="section-toggle-icon" aria-hidden="true">－</span>
       </button></h2>
@@ -249,89 +250,89 @@
     return data;
   }
   let pendingCandidates = [];
-  const pendingDomainNames = {
-    mother: 'M：お母さんの記憶',
-    chappy: 'C：チャッピーのプロフィール',
-    fixed_rule: '固定ルール',
-    unknown: '出所不明（確認専用）'
-  };
-  const pendingRoomNames = {
-    mother: 'mother_memories',
-    chappy: 'chappy_profile',
-    fixed_rule: 'fixed_rules'
-  };
+  const pendingDomainNames = { mother: 'M：お母さんの記憶', chappy: 'C：チャッピーのプロフィール', fixed_rule: '固定ルール', unknown: 'unknown：未解決の発言' };
+  const pendingRoomNames = { mother_memories: 'mother', chappy_profile: 'chappy', fixed_rules: 'fixed_rule', unknown: 'unknown' };
   async function loadPendingCandidates() {
-    const data = await api('/admin/pending-memory-items', { action: 'list' });
+    const domain = pendingRoomNames[activeRoom] || 'mother';
+    const data = await api('/admin/pending-memory-items', { action: 'list', domain });
     pendingCandidates = Array.isArray(data.items) ? data.items : [];
     renderPendingCandidates();
   }
   function renderPendingCandidates() {
     pendingCandidatesEl.replaceChildren();
+    const unknownView = activeRoom === 'unknown';
+    document.getElementById('recordEditorPanel').hidden = unknownView;
+    document.getElementById('recordsPanel').hidden = unknownView;
+    document.getElementById('pendingTitle').textContent = unknownView ? 'unknown：未解決の発言' : pendingDomainNames[pendingRoomNames[activeRoom]] + '候補';
+    document.getElementById('pendingDescription').textContent = unknownView
+      ? 'チャッピーが理解・分類できなかった発言だよ。元の発言と理由を確認して、M・C・固定ルール候補へ振り分けるか、対象外として閉じるよ。保留したいものはそのまま残してね。'
+      : 'この領域に届いた候補だけを表示しているよ。内容と出所を確認し、正式登録するかどうかはお姉さんが判断するよ。';
     if (!pendingCandidates.length) {
-      const empty = document.createElement('p');
-      empty.className = 'muted';
-      empty.textContent = '未確認の候補はまだないよ。チャッピーとの会話後にここへ届くよ。';
-      pendingCandidatesEl.append(empty);
-      return;
+      const empty = document.createElement('p'); empty.className = 'muted';
+      empty.textContent = unknownView ? '未解決の発言はないよ。' : 'このページに未確認の候補はないよ。';
+      pendingCandidatesEl.append(empty); return;
     }
     pendingCandidates.forEach((candidate) => {
-      const card = document.createElement('article');
-      card.className = 'candidate-card';
-
-      const meta = document.createElement('div');
-      meta.className = 'record-meta';
+      const card = document.createElement('article'); card.className = 'candidate-card';
+      const meta = document.createElement('div'); meta.className = 'record-meta';
       const typeNames = { new: '新規', add: '既存記録へ追加', correction: '訂正候補', duplicate: '重複候補', confirm: '再確認候補', import: '取り込み' };
-      meta.textContent = (pendingDomainNames[candidate.domain] || '領域不明') + ' ／ ' +
-        (typeNames[candidate.item_type] || candidate.item_type || '') + ' ／ ' +
-        (candidate.category || '') + ' ／ ' + (candidate.drawer_name || '') +
-        ' ／ ' + (candidate.origin_label || '出所不明');
-
-      const body = document.createElement('p');
-      body.className = 'record-content';
-      body.textContent = candidate.content_original || '';
-
-      const reason = document.createElement('p');
-      reason.className = 'muted';
+      meta.textContent = (typeNames[candidate.item_type] || candidate.item_type || '') + ' ／ ' +
+        (candidate.category || 'ジャンル未設定') + (candidate.drawer_name ? ' ／ ' + candidate.drawer_name : '') +
+        ' ／ ' + (candidate.origin_label || '出所不明') + ' ／ ' + (candidate.created_at || '');
+      const body = document.createElement('p'); body.className = 'record-content'; body.textContent = candidate.content_original || '';
+      const reason = document.createElement('p'); reason.className = 'muted';
       reason.textContent = [candidate.reason || '', candidate.source_reference || ''].filter(Boolean).join(' ／ ');
-
-      const actions = document.createElement('div');
-      actions.className = 'record-actions';
-      const canApprove = candidate.domain !== 'unknown' &&
-        ['new', 'import', 'add', 'correction'].includes(candidate.item_type);
-      const approveLabel = candidate.domain === 'unknown'
-        ? '出所を確認する'
-        : canApprove
-          ? (candidate.item_type === 'new' || candidate.item_type === 'import' ? '正式記録に追加' :
-             candidate.item_type === 'add' ? '既存記録に追記' : '既存記録を修正')
-          : '確認済みにする';
-      const approve = makeButton(approveLabel, '', async () => { await approvePendingItem(candidate, canApprove); });
-      const reject = makeButton('候補を閉じる', 'secondary', async () => {
-        try {
-          await api('/admin/pending-memory-items', { action: 'status', id: candidate.id, status: 'ignored' });
-          await loadPendingCandidates();
-          setMessage('候補を一覧から閉じたよ。正式な記録は変更していないよ。');
-        } catch (error) { setMessage(error.message); }
-      });
-      actions.append(approve, reject);
-      card.append(meta, body, reason, actions);
-      pendingCandidatesEl.append(card);
+      const actions = document.createElement('div'); actions.className = 'record-actions';
+      if (unknownView) {
+        [['Mへ振り分け','mother'],['Cへ振り分け','chappy'],['固定ルール候補へ','fixed_rule']].forEach(([label,domain]) =>
+          actions.append(makeButton(label, '', async () => { await routeUnknownCandidate(candidate, domain); })));
+        actions.append(makeButton('対象外・取り消し', 'danger', async () => {
+          if (!window.confirm('この発言を対象外として閉じる？ 元の発言と履歴は削除せず残すよ。')) return;
+          try {
+            await api('/admin/pending-memory-items', { action: 'status', id: candidate.id, status: 'ignored', note: '管理者が対象外と判断' });
+            await loadPendingCandidates(); setMessage('対象外として閉じたよ。元の発言と履歴は保持しているよ。');
+          } catch (error) { setMessage(error.message); }
+        }));
+      } else {
+        const canApprove = ['new','import','add','correction'].includes(candidate.item_type);
+        const label = canApprove ? (candidate.item_type === 'new' || candidate.item_type === 'import' ? '正式記録に追加' : candidate.item_type === 'add' ? '既存記録に追記' : '既存記録を修正') : '確認済みにする';
+        actions.append(makeButton(label, '', async () => { await approvePendingItem(candidate, canApprove); }));
+        actions.append(makeButton('候補を取り消す', 'secondary', async () => {
+          if (!window.confirm('この候補を取り消し扱いにする？ 元の候補とIDは残すよ。')) return;
+          try {
+            await api('/admin/pending-memory-items', { action: 'status', id: candidate.id, status: 'ignored', note: '管理者が候補を取り消し' });
+            await loadPendingCandidates(); setMessage('候補を取り消し扱いにしたよ。元の候補は保持しているよ。');
+          } catch (error) { setMessage(error.message); }
+        }));
+      }
+      card.append(meta, body, reason, actions); pendingCandidatesEl.append(card);
     });
+  }
+  async function routeUnknownCandidate(candidate, domain) {
+    const category = window.prompt('振り分け先の大分類を入力してね。元の発言は変更されないよ。');
+    if (category === null || !category.trim()) return;
+    let drawer_name = '';
+    if (domain !== 'fixed_rule') {
+      drawer_name = window.prompt('振り分け先の引き出し名を入力してね。') || '';
+      if (!drawer_name.trim()) return;
+    }
+    const label = pendingDomainNames[domain];
+    if (!window.confirm(label + 'の未承認候補として振り分けるよ。正式登録はまだ行わないよ。続ける？')) return;
+    try {
+      await api('/admin/pending-memory-items', { action: 'route', id: candidate.id, domain, category: category.trim(), drawer_name: drawer_name.trim() });
+      await loadPendingCandidates(); setMessage(label + 'の待機所へ振り分けたよ。正式登録はまだだよ。');
+    } catch (error) { setMessage(error.message); }
   }
   async function approvePendingItem(candidate, canApprove) {
     try {
       if (!canApprove) {
         await api('/admin/pending-memory-items', { action: 'status', id: candidate.id, status: 'reviewed' });
-        await loadPendingCandidates();
-        setMessage(candidate.domain === 'unknown'
-          ? '出所不明の候補を確認済みにしたよ。正式な記録には追加していないよ。'
-          : '候補を確認済みにしたよ。正式な記録は変更していないよ。');
-        return;
+        await loadPendingCandidates(); setMessage('候補を確認済みにしたよ。正式な記録は変更していないよ。'); return;
       }
-      if (candidate.item_type === 'correction' &&
-          !window.confirm('同じ領域の既存記録を候補の文章に置き換えるよ。元の内容は上書きされるけど、いい？')) return;
+      if (candidate.item_type === 'correction' && !window.confirm('同じ領域の既存記録を候補の文章に置き換えるよ。元の内容は上書きされるけど、いい？')) return;
       await api('/admin/pending-memory-items', { action: 'approve', id: candidate.id });
       await loadPendingCandidates();
-      const targetRoom = pendingRoomNames[candidate.domain];
+      const targetRoom = candidate.domain === 'mother' ? 'mother_memories' : candidate.domain === 'chappy' ? 'chappy_profile' : 'fixed_rules';
       if (activeRoom === targetRoom) await loadRecords();
       setMessage((pendingDomainNames[candidate.domain] || '候補') + 'に正式登録したよ。');
     } catch (error) { setMessage(error.message); }
@@ -564,7 +565,7 @@
       sessionStorage.setItem(TOKEN_KEY, adminToken);
       passwordInput.value = '';
       showManager();
-      await Promise.all([loadRecords(), loadPendingCandidates()]);
+      await Promise.all([...(activeRoom === 'unknown' ? [] : [loadRecords()]), loadPendingCandidates()]);
     } catch (error) {
       setMessage(error.message);
     } finally {
@@ -629,9 +630,11 @@
       activeRoom = button.dataset.room;
       drawerNameInput.disabled = activeRoom === 'fixed_rules';
       drawerField.hidden = activeRoom === 'fixed_rules';
+      document.getElementById('recordEditorPanel').hidden = activeRoom === 'unknown';
+      document.getElementById('recordsPanel').hidden = activeRoom === 'unknown';
       document.querySelectorAll('[data-room]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
       resetForm();
-      try { await loadRecords(); } catch (error) { setMessage(error.message); }
+      try { if (activeRoom !== 'unknown') await loadRecords(); await loadPendingCandidates(); } catch (error) { setMessage(error.message); }
     });
   });
 
