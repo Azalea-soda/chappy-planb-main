@@ -756,6 +756,28 @@ async function handlePendingMemoryItems(body, env, cors) {
     }
   }
 
+
+  if (body.action === "route") {
+    if (!validText(body.id, 100) || !["mother", "chappy", "fixed_rule"].includes(body.domain) || !validText(body.category, 100)) {
+      return json({ error: "振り分け先・大分類・候補IDを確認してください" }, 400, cors);
+    }
+    const room = body.domain === "mother" ? ADMIN_ROOMS.mother_memories
+      : body.domain === "chappy" ? ADMIN_ROOMS.chappy_profile : ADMIN_ROOMS.fixed_rules;
+    const drawer = room.drawer ? (validText(body.drawer_name, 200) ? body.drawer_name.trim() : "") : "";
+    if (room.drawer && !drawer) return json({ error: "引き出し名が必要です" }, 400, cors);
+    const item = await env.DB.prepare("SELECT id, content_original FROM pending_memory_items WHERE id = ? AND domain = 'unknown' AND status = 'new'").bind(body.id).first();
+    if (!item) return json({ error: "未解決の候補が見つからないか、既に処理されています" }, 409, cors);
+    const category = body.category.trim();
+    const fingerprint = await sha256(JSON.stringify([body.domain, "new", category, drawer, item.content_original, null]));
+    const timestamp = new Date().toISOString();
+    const results = await env.DB.batch([
+      env.DB.prepare("INSERT INTO unknown_item_events (id, pending_item_id, action, from_domain, to_domain, note, created_at) SELECT ?, id, 'routed', 'unknown', ?, ?, ? FROM pending_memory_items WHERE id = ? AND domain = 'unknown' AND status = 'new'").bind(crypto.randomUUID(), body.domain, "振り分け先：" + body.domain, timestamp, item.id),
+      env.DB.prepare("UPDATE pending_memory_items SET domain = ?, item_type = 'new', category = ?, drawer_name = ?, target_record_id = NULL, fingerprint = ? WHERE id = ? AND domain = 'unknown' AND status = 'new'").bind(body.domain, category, drawer, fingerprint, item.id),
+    ]);
+    return (results[1]?.meta?.changes ?? 0) === 1
+      ? json({ success: true, id: item.id, domain: body.domain, status: "new", formalRegistration: false }, 200, cors)
+      : json({ error: "振り分けに失敗しました。候補一覧を更新してください" }, 409, cors);
+  }
   if (body.action === "approve") {
     if (!validText(body.id, 100)) return json({ error: "対象IDが正しくありません" }, 400, cors);
     const item = await env.DB.prepare(
@@ -823,12 +845,16 @@ async function handlePendingMemoryItems(body, env, cors) {
     if (!validText(body.id, 100) || !["reviewed", "ignored"].includes(body.status)) {
       return json({ error: "対象IDまたは状態が正しくありません" }, 400, cors);
     }
-    const result = await env.DB.prepare("UPDATE pending_memory_items SET status = ? WHERE id = ? AND status = 'new'")
-      .bind(body.status, body.id).run();
-    const changes = result.meta?.changes ?? 0;
-    return changes
-      ? json({ success: true }, 200, cors)
-      : json({ error: "対象が見つからないか、既に確認済みです" }, 404, cors);
+    const item = await env.DB.prepare("SELECT id, domain FROM pending_memory_items WHERE id = ? AND status = 'new'").bind(body.id).first();
+    if (!item) return json({ error: "対象が見つからないか、既に処理されています" }, 404, cors);
+    const statements = [];
+    if (item.domain === "unknown") {
+      statements.push(env.DB.prepare("INSERT INTO unknown_item_events (id, pending_item_id, action, from_domain, to_domain, note, created_at) SELECT ?, id, ?, 'unknown', NULL, ?, ? FROM pending_memory_items WHERE id = ? AND domain = 'unknown' AND status = 'new'").bind(crypto.randomUUID(), body.status === "ignored" ? "out_of_scope" : "reviewed", typeof body.note === "string" ? body.note.slice(0, 500) : "", new Date().toISOString(), item.id));
+    }
+    statements.push(env.DB.prepare("UPDATE pending_memory_items SET status = ? WHERE id = ? AND status = 'new'").bind(body.status, body.id));
+    const results = await env.DB.batch(statements);
+    const changes = results[results.length - 1]?.meta?.changes ?? 0;
+    return changes ? json({ success: true }, 200, cors) : json({ error: "対象が見つからないか、既に処理されています" }, 404, cors);
   }
   return json({ error: "不明な操作です" }, 400, cors);
 }
