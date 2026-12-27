@@ -198,7 +198,8 @@
   const roomNames = {
     mother_memories: 'M：お母さんの記憶',
     chappy_profile: 'C：チャッピーのプロフィール',
-    fixed_rules: '固定ルール'
+    fixed_rules: '固定ルール',
+    unknown: 'unknown：未解決の発言'
   };
 
   function setMessage(text) { message.textContent = text || ''; }
@@ -603,7 +604,7 @@
   });
   cancelEditButton.addEventListener('click', resetForm);
   document.getElementById('refreshButton').addEventListener('click', () =>
-    Promise.all([loadRecords(), loadPendingCandidates()]).catch(e => setMessage(e.message))
+    Promise.all([...(activeRoom === 'unknown' ? [] : [loadRecords()]), loadPendingCandidates()]).catch(e => setMessage(e.message))
   );
   document.getElementById('logoutButton').addEventListener('click', async () => {
     let serverRevoked = !adminToken;
