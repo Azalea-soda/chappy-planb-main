@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="390" viewBox="0 0 900 390">
+  <title>Chappy large icon mask preview</title>
+  <rect width="900" height="390" fill="#f4f0e9"/>
+  <defs>
+    <clipPath id="circle"><circle cx="205" cy="175" r="150"/></clipPath>
+    <clipPath id="rounded"><rect x="525" y="25" width="300" height="300" rx="66"/></clipPath>
+  </defs>
+  <text x="205" y="22" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#59483b">円形マスク</text>
+  <text x="675" y="22" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#59483b">角丸マスク</text>
+  <g clip-path="url(#circle)">
+    <rect x="55" y="25" width="300" height="300" fill="#fff8ee"/>
+    <image xlink:href="../chappy_button3.png" x="43" y="13" width="324" height="324" preserveAspectRatio="xMidYMid meet"/>
+  </g>
+  <g clip-path="url(#rounded)">
+    <rect x="525" y="25" width="300" height="300" fill="#fff8ee"/>
+    <image xlink:href="../chappy_button3.png" x="513" y="13" width="324" height="324" preserveAspectRatio="xMidYMid meet"/>
+  </g>
+  <text x="450" y="365" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#59483b">大きめ配置・元イラストはそのまま</text>
+</svg>
