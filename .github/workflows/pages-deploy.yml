@@ -24,6 +24,9 @@ jobs:
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
+      - name: Embed deployed commit ID for app information
+        run: printf 'window.CHAPPY_BUILD_ID = "%s";\n' "$GITHUB_SHA" > preview/build-info.js
+
       - name: Upload only the preview directory
         uses: actions/upload-pages-artifact@v3
         with:
