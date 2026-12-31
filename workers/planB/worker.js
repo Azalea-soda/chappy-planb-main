@@ -476,6 +476,7 @@ async function handleSpeak(body, env, cors) {
   let result = {};
   let retryCount = 0;
   let apiFetchMs = 0;
+  let retryWaitMs = 0;
 
   for (let attempt = 0; attempt <= 2; attempt++) {
     const fetchStarted = Date.now();
@@ -504,7 +505,9 @@ async function handleSpeak(body, env, cors) {
       8
     );
     retryCount++;
+    const retryWaitStarted = Date.now();
     await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000));
+    retryWaitMs += Date.now() - retryWaitStarted;
   }
 
   if (!synthesisResponse?.ok || !result.success) {
@@ -572,7 +575,33 @@ async function handleSpeak(body, env, cors) {
   }
 
   // Stream audio bytes through Plan-B. Do not persist the audio or return its source URL.
-  return new Response(audioResponse.body, {
+  // Observe stream delivery without changing the audio bytes sent to the browser.
+  const streamStarted = Date.now();
+  let firstChunkMs = null;
+  let streamBytes = 0;
+  let streamChunks = 0;
+  const measuredAudioStream = audioResponse.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      if (firstChunkMs === null) firstChunkMs = Date.now() - streamStarted;
+      streamBytes += chunk.byteLength;
+      streamChunks++;
+      controller.enqueue(chunk);
+    },
+    flush() {
+      console.log(JSON.stringify({
+        event: "chappy_tts_stream",
+        retryCount,
+        retryWaitMs,
+        synthesisFetchMs: apiFetchMs,
+        audioHeadersMs: audioFetchMs,
+        firstChunkMs,
+        streamTotalMs: Date.now() - streamStarted,
+        streamBytes,
+        streamChunks,
+      }));
+    },
+  }));
+  return new Response(measuredAudioStream, {
     status: 200,
     headers: {
       ...cors,
