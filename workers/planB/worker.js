@@ -777,6 +777,17 @@ async function handlePendingMemoryItems(body, env, cors) {
     ).bind(item.id).first();
     if (existingApproval) return json({ error: "この候補は既に正式登録されています", recordId: existingApproval.record_id }, 409, cors);
 
+    const hasEditedContent = Object.prototype.hasOwnProperty.call(body, "edited_content");
+    if (hasEditedContent && !["new", "import"].includes(item.item_type)) {
+      return json({ error: "修正して追加できるのは未登録の新規候補だけです" }, 400, cors);
+    }
+    const approvedContent = hasEditedContent
+      ? (validText(body.edited_content, 10000) ? body.edited_content.trim() : null)
+      : item.content_original;
+    if (!validText(approvedContent, 10000)) {
+      return json({ error: "正式記憶に追加する内容を確認してください（1〜10000文字）" }, 400, cors);
+    }
+
     const statements = [];
     let recordId = item.target_record_id;
     if (item.item_type === "new" || item.item_type === "import") {
@@ -784,9 +795,9 @@ async function handlePendingMemoryItems(body, env, cors) {
       const timestamp = new Date().toISOString();
       const insert = room.drawer
         ? env.DB.prepare("INSERT INTO " + room.table + " (id, category, drawer_name, content, created_at, updated_at, status, pending_item_id) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?)")
-            .bind(recordId, item.category, item.drawer_name, item.content_original, timestamp, timestamp, ACTIVE_STATUS, item.id, item.id, item.id)
+            .bind(recordId, item.category, item.drawer_name, approvedContent, timestamp, timestamp, ACTIVE_STATUS, item.id, item.id, item.id)
         : env.DB.prepare("INSERT INTO " + room.table + " (id, category, content, created_at, updated_at, status, pending_item_id) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM pending_memory_items WHERE id = ? AND status = 'new') AND NOT EXISTS (SELECT 1 FROM pending_item_approvals WHERE pending_item_id = ?)")
-            .bind(recordId, item.category, item.content_original, timestamp, timestamp, ACTIVE_STATUS, item.id, item.id, item.id);
+            .bind(recordId, item.category, approvedContent, timestamp, timestamp, ACTIVE_STATUS, item.id, item.id, item.id);
       statements.push(insert);
     } else if (item.item_type === "add" || item.item_type === "correction") {
       if (!validText(item.target_record_id, 100)) return json({ error: "追加・訂正対象の記録IDがありません" }, 400, cors);
