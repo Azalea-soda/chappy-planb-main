@@ -51,6 +51,9 @@
     }
     .record-state-actions select { border: 1px solid #cdbda9; background: #fff; color: inherit; border-radius: 9px; }
     .record-summary { background: transparent; border: 0; border-radius: 0; padding: 0; margin: 8px 0; line-height: 1.6; }
+    .record-sort-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+    .record-sort-controls label { margin: 0; }
+    .record-sort-controls select { width: auto; max-width: 100%; padding: 8px 10px; }
     .input-suggestions { position: relative; }
     .suggestion-list {
       position: static; width: 100%; max-height: 220px; overflow-y: auto;
@@ -153,6 +156,10 @@
       </button></h2>
       <div id="recordsContent">
         <div id="recordSummary" class="record-summary" aria-live="polite"></div>
+        <div class="record-sort-controls">
+          <label for="recordSort">表示順</label>
+          <select id="recordSort" aria-label="保存されている記録の表示順"></select>
+        </div>
         <button id="refreshButton" class="secondary" type="button">一覧を更新</button>
         <div id="records"></div>
       </div>
@@ -186,6 +193,7 @@
   const recordsToggleIcon = document.getElementById('recordsToggleIcon');
   const recordsEl = document.getElementById('records');
   const recordSummary = document.getElementById('recordSummary');
+  const recordSort = document.getElementById('recordSort');
   const saveButton = document.getElementById('saveButton');
   const formTitle = document.getElementById('formTitle');
   const cancelEditButton = document.getElementById('cancelEditButton');
@@ -193,6 +201,11 @@
   let activeRoom = 'mother_memories';
   let editingId = null;
   let currentRecords = [];
+  const sortModes = {
+    mother_memories: 'drawer',
+    chappy_profile: 'drawer',
+    fixed_rules: 'current'
+  };
 
   const roomNames = {
     mother_memories: 'M：お母さんの記憶',
@@ -298,6 +311,8 @@
       actions.className = 'record-actions';
       const canApprove = candidate.domain !== 'unknown' &&
         ['new', 'import', 'add', 'correction'].includes(candidate.item_type);
+      const canEditAndAdd = candidate.domain !== 'unknown' &&
+        ['new', 'import'].includes(candidate.item_type);
       const approveLabel = candidate.domain === 'unknown'
         ? '出所を確認する'
         : canApprove
@@ -312,12 +327,48 @@
           setMessage('候補を一覧から閉じたよ。正式な記録は変更していないよ。');
         } catch (error) { setMessage(error.message); }
       });
-      actions.append(approve, reject);
+
+      let editPanel = null;
+      if (canEditAndAdd) {
+        editPanel = document.createElement('div');
+        editPanel.hidden = true;
+        const editLabel = document.createElement('label');
+        editLabel.textContent = '内容を修正';
+        const editInput = document.createElement('textarea');
+        editInput.maxLength = 10000;
+        editInput.value = candidate.content_original || '';
+        const editSubmit = makeButton('この内容で正式記憶に追加', '', async () => {
+          const editedContent = editInput.value.trim();
+          if (!editedContent || editedContent.length > 10000) {
+            setMessage('内容は1〜10000文字で入力してね。');
+            editInput.focus();
+            return;
+          }
+          editSubmit.disabled = true;
+          const registered = await approvePendingItem(candidate, true, editedContent);
+          editSubmit.disabled = false;
+          if (registered) editPanel.hidden = true;
+        });
+        const editCancel = makeButton('キャンセル', 'secondary', () => {
+          editInput.value = candidate.content_original || '';
+          editPanel.hidden = true;
+          setMessage('');
+        });
+        editPanel.append(editLabel, editInput, editSubmit, editCancel);
+        const editButton = makeButton('修正して追加', 'secondary', () => {
+          editPanel.hidden = false;
+          editInput.focus();
+        });
+        actions.append(approve, editButton, reject);
+      } else {
+        actions.append(approve, reject);
+      }
       card.append(meta, body, reason, actions);
+      if (editPanel) card.append(editPanel);
       pendingCandidatesEl.append(card);
     });
   }
-  async function approvePendingItem(candidate, canApprove) {
+  async function approvePendingItem(candidate, canApprove, editedContent) {
     try {
       if (!canApprove) {
         await api('/admin/pending-memory-items', { action: 'status', id: candidate.id, status: 'reviewed' });
@@ -325,16 +376,22 @@
         setMessage(candidate.domain === 'unknown'
           ? '出所不明の候補を確認済みにしたよ。正式な記録には追加していないよ。'
           : '候補を確認済みにしたよ。正式な記録は変更していないよ。');
-        return;
+        return true;
       }
       if (candidate.item_type === 'correction' &&
-          !window.confirm('同じ領域の既存記録を候補の文章に置き換えるよ。元の内容は上書きされるけど、いい？')) return;
-      await api('/admin/pending-memory-items', { action: 'approve', id: candidate.id });
+          !window.confirm('同じ領域の既存記録を候補の文章に置き換えるよ。元の内容は上書きされるけど、いい？')) return false;
+      const approvalBody = { action: 'approve', id: candidate.id };
+      if (typeof editedContent === 'string') approvalBody.edited_content = editedContent;
+      await api('/admin/pending-memory-items', approvalBody);
       await loadPendingCandidates();
       const targetRoom = pendingRoomNames[candidate.domain];
       if (activeRoom === targetRoom) await loadRecords();
       setMessage((pendingDomainNames[candidate.domain] || '候補') + 'に正式登録したよ。');
-    } catch (error) { setMessage(error.message); }
+      return true;
+    } catch (error) {
+      setMessage(error.message);
+      return false;
+    }
   }
 
   async function loadRecords() {
@@ -342,6 +399,7 @@
     recordsEl.replaceChildren();
     const data = await api('/admin/records', { action: 'list', room: activeRoom });
     currentRecords = Array.isArray(data.records) ? data.records : [];
+    updateRecordSortOptions();
     updateInputSuggestions();
     renderRecords();
     setMessage(currentRecords.length + '件の記録を読み込んだよ。');
@@ -397,8 +455,56 @@
     button.addEventListener('click', handler);
     return button;
   }
+  function updateRecordSortOptions() {
+    const options = activeRoom === 'fixed_rules'
+      ? [
+          ['current', '今までの順番'],
+          ['newest', '登録が新しい順'],
+          ['oldest', '登録が古い順'],
+          ['genre', 'ジャンル順']
+        ]
+      : [
+          ['drawer', '引き出し名（基本名詞）順'],
+          ['newest', '登録が新しい順'],
+          ['oldest', '登録が古い順'],
+          ['genre', 'ジャンル順']
+        ];
+    recordSort.replaceChildren();
+    options.forEach(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      recordSort.append(option);
+    });
+    recordSort.value = sortModes[activeRoom];
+  }
+  function getDisplayRecords() {
+    const mode = sortModes[activeRoom];
+    if (mode === 'current') return currentRecords;
+    return currentRecords
+      .map((record, index) => ({ record, index }))
+      .sort((a, b) => {
+        let result = 0;
+        if (mode === 'drawer') {
+          result = (a.record.drawer_name || '').localeCompare(b.record.drawer_name || '', 'ja');
+        } else if (mode === 'genre') {
+          result = (a.record.category || '').localeCompare(b.record.category || '', 'ja');
+        } else {
+          const aTime = Date.parse(a.record.created_at || '') || 0;
+          const bTime = Date.parse(b.record.created_at || '') || 0;
+          result = mode === 'newest' ? bTime - aTime : aTime - bTime;
+        }
+        return result || a.index - b.index;
+      })
+      .map(entry => entry.record);
+  }
+  recordSort.addEventListener('change', () => {
+    sortModes[activeRoom] = recordSort.value;
+    renderRecords();
+  });
   function renderRecords() {
     recordsEl.replaceChildren();
+    const displayRecords = getDisplayRecords();
     const counts = { total: currentRecords.length, active: 0, ended: 0, cancelled: 0, deleted: 0 };
     for (const record of currentRecords) {
       if (record.deleted_at) counts.deleted++;
@@ -417,7 +523,7 @@
       recordsEl.append(empty);
       return;
     }
-    for (const record of currentRecords) {
+    for (const record of displayRecords) {
       const card = document.createElement('article');
       card.className = 'record';
 
@@ -627,6 +733,7 @@
   document.querySelectorAll('[data-room]').forEach(button => {
     button.addEventListener('click', async () => {
       activeRoom = button.dataset.room;
+      updateRecordSortOptions();
       drawerNameInput.disabled = activeRoom === 'fixed_rules';
       drawerField.hidden = activeRoom === 'fixed_rules';
       document.querySelectorAll('[data-room]').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
